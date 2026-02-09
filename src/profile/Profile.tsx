@@ -8,6 +8,14 @@ import { staticAuctions } from '../static/auctions';
 import type { BalanceUpdateEvent, AuctionSoldEvent } from '../types';
 import { toast } from '../utils/toast';
 
+interface ApiUser {
+  id: string;
+  email: string;
+  balance: string;
+  createdAt: string;
+}
+
+
 export default function Profile() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,8 +32,18 @@ export default function Profile() {
 
   const fetchUserProfile = async () => {
     try {
-      const userData = await http.get<User>(API_ROUTES.user.me);
-      setUser(userData);
+      // http.get returns the data directly as defined in our http helper
+      const apiUser = await http.get<ApiUser>(API_ROUTES.user.me);
+
+      const normalizedUser: User = {
+        id: apiUser.id,
+        email: apiUser.email,
+        balance: apiUser.balance,
+        wonAuctions: [], // Initialize with empty, could be extended if API provides it
+        createdAt: apiUser.createdAt,
+      };
+
+      setUser(normalizedUser);
       setError('');
     } catch (err) {
       console.error('Failed to fetch user profile, using static data:', err);
@@ -36,12 +54,13 @@ export default function Profile() {
     }
   };
 
+
   const setupWebSocket = () => {
     const socket = connectSocket();
 
     // Real-time balance updates
     socket.on('BALANCE_UPDATE', (data: BalanceUpdateEvent) => {
-      setUser(prev => prev ? { ...prev, balance: data.balance } : null);
+      setUser(prev => prev ? { ...prev, balance: data.balance.toFixed(2) } : null);
     });
 
     // Real-time won auctions updates
@@ -105,7 +124,7 @@ export default function Profile() {
             <div className="bg-slate-700/30 rounded-lg p-6 transition-all duration-300 hover:bg-slate-700/50">
               <p className="text-slate-400 text-sm mb-2">Current Balance</p>
               <p className="text-4xl font-bold text-green-400 transition-all duration-500">
-                ${user.balance.toLocaleString()}
+                ${Number(user.balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
               <p className="text-slate-500 text-xs mt-2">Updates in real-time</p>
             </div>

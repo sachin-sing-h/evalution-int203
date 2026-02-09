@@ -4,7 +4,7 @@ import { http } from '../api/http';
 import { API_ROUTES } from '../api/routes';
 
 interface LoginResponse {
-  token: string;
+  accessToken: string;
   user: {
     id: string;
     email: string;
@@ -42,7 +42,7 @@ export default function Login() {
       { email, password }
     );
 
-    localStorage.setItem('jwt', response.token);
+    localStorage.setItem('jwt', response.accessToken);
     localStorage.setItem('email', response.user.email);
     navigate('/auctions');
   } catch (err: unknown) {

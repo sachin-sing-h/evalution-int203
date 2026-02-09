@@ -5,7 +5,9 @@ interface AuctionCardProps {
   auction: Auction;
 }
 
-export default function AuctionCard({ auction }: AuctionCardProps) {
+export default function AuctionCard({ auction }: Readonly<AuctionCardProps>) {
+  const currentPrice = Number(auction.currentPrice);
+  
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'active':
@@ -71,7 +73,9 @@ export default function AuctionCard({ auction }: AuctionCardProps) {
           <div className="space-y-2">
             <div className="flex justify-between items-center">
               <span className="text-slate-400 text-sm">Current Price</span>
-              <span className="text-2xl font-bold text-purple-400">${auction.currentPrice}</span>
+              <span className="text-2xl font-bold text-purple-400">
+                ${currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
             
             {auction.status === 'active' && (
@@ -80,9 +84,9 @@ export default function AuctionCard({ auction }: AuctionCardProps) {
               </div>
             )}
             
-            {auction.status === 'sold' && (
-              <div className="text-sm text-blue-400 text-center pt-2 border-t border-slate-700">
-                ✅ Sold
+            {(auction.status === 'sold' || auction.status === 'expired') && (
+              <div className={`text-sm text-center pt-2 border-t border-slate-700 ${auction.status === 'sold' ? 'text-blue-400' : 'text-gray-400'}`}>
+                {auction.status === 'sold' ? '✅ Sold' : '❌ Expired'}
               </div>
             )}
           </div>

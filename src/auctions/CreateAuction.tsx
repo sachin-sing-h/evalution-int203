@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { http } from '../api/http';
 import { API_ROUTES } from '../api/routes';
@@ -21,18 +21,47 @@ export default function CreateAuction() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    const token = localStorage.getItem('jwt');
+    if (!token) {
+      navigate('/login');
+    }
+  }, [navigate]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
 
-    // Validation
+    console.log('Form data:', formData);
+
+    // Basic Validation
+    if (!formData.title.trim()) {
+      setError('Title is required');
+      return;
+    }
+
+    if (!formData.description.trim()) {
+      setError('Description is required');
+      return;
+    }
+
     if (formData.startingPrice <= 0) {
       setError('Starting price must be greater than 0');
       return;
     }
 
+    if (!formData.endsAt) {
+      setError('End date is required');
+      return;
+    }
+
     const endsAtDate = new Date(formData.endsAt);
     const now = new Date();
+
+    if (isNaN(endsAtDate.getTime())) {
+      setError('Invalid end date');
+      return;
+    }
 
     if (endsAtDate <= now) {
       setError('End date must be in the future');
@@ -42,11 +71,24 @@ export default function CreateAuction() {
     setLoading(true);
 
     try {
-      await http.post(API_ROUTES.auctions.create, formData);
+      const payload = {
+        ...formData,
+        description: formData.description.trim(),
+        title: formData.title.trim(),
+        endsAt: endsAtDate.toISOString(),
+      };
+      
+      console.log('Sending payload:', payload);
+
+      await http.post(API_ROUTES.auctions.create, payload);
       navigate('/auctions');
     } catch (err: unknown) {
+      console.error('Create auction error:', err);
       if (err instanceof Error) {
         setError(err.message || 'Failed to create auction. Please try again.');
+      } else if (typeof err === 'object' && err && 'response' in err) {
+         const response = (err as any).response;
+         setError(response?.data?.message || 'Failed to create auction. Please try again.');
       } else {
         setError('Failed to create auction. Please try again.');
       }

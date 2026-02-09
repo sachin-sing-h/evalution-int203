@@ -4,9 +4,8 @@ import { http } from '../api/http';
 import { API_ROUTES } from '../api/routes';
 import { connectSocket, disconnectSocket } from '../sockets/socket';
 import type { Auction, Bid } from '../static/auctions';
-import { staticAuctions, staticBids } from '../static/auctions';
+import { staticAuctions } from '../static/auctions';
 import type { NewBidEvent, AuctionSoldEvent, AntiSnipingEvent, BalanceUpdateEvent, BidResponse, BidStatus } from '../types';
-import BidList from '../components/BidList';
 import SettlementModal from '../components/SettlementModal';
 import { toast } from '../utils/toast';
 import { bidRateLimiter } from '../utils/bidRateLimiter';
@@ -15,7 +14,7 @@ export default function AuctionDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [auction, setAuction] = useState<Auction | null>(null);
-  const [bids, setBids] = useState<Bid[]>([]);
+  // bids are now part of auction state
   const [bidAmount, setBidAmount] = useState('');
   const [viewerCount, setViewerCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -75,16 +74,13 @@ export default function AuctionDetail() {
     try {
       const auctionData = await http.get<Auction>(API_ROUTES.auctions.detail(id!));
       setAuction(auctionData);
-      
-      const bidsData = await http.get<Bid[]>(`${API_ROUTES.auctions.detail(id!)}/bids`);
-      setBids(bidsData.slice(0, 20).reverse());
+      // Bids are now included in the auction data
       setError('');
     } catch (err) {
       console.error('Failed to fetch auction, using static data:', err);
       const staticAuction = staticAuctions.find(a => a.id === id);
       if (staticAuction) {
         setAuction(staticAuction);
-        setBids((staticBids[id!] || []).slice(0, 20).reverse());
         setError('Using offline data. Connect to server for live updates.');
       } else {
         setError('Auction not found');
@@ -105,6 +101,15 @@ export default function AuctionDetail() {
     }
   };
 
+  // ... imports
+
+  // ... component definition
+  
+  // Helper to parse price safely
+  const getCurrentPrice = () => {
+    return auction ? Number(auction.currentPrice) : 0;
+  };
+
   const setupWebSocket = () => {
     const socket = connectSocket();
 
@@ -117,7 +122,7 @@ export default function AuctionDetail() {
     });
 
     socket.on('AUCTION_ENDING_SOON', () => {
-      toast.warning('⏰ Auction ending soon!', 3000);
+      // Notification handled globally in socket.ts
     });
 
     socket.on('AUCTION_SOLD', (data: AuctionSoldEvent) => {
@@ -128,12 +133,7 @@ export default function AuctionDetail() {
         isOpen: true,
         status: isWinner ? 'won' : 'lost',
       });
-
-      if (isWinner) {
-        toast.success(`🎉 Congratulations! You won the auction for $${data.finalPrice}!`, 10000);
-      } else {
-        toast.info(`Auction ended. Won by ${data.winnerEmail}`, 5000);
-      }
+      // Notification handled globally in socket.ts
     });
 
     socket.on('AUCTION_EXPIRED', () => {
@@ -142,7 +142,7 @@ export default function AuctionDetail() {
         isOpen: true,
         status: 'expired',
       });
-      toast.info('Auction expired without any bids', 5000);
+      // Notification handled globally in socket.ts
     });
 
     socket.on('VIEWER_COUNT', (data: { count: number }) => {
@@ -170,20 +170,41 @@ export default function AuctionDetail() {
     const batchSize = 10;
     const batch = bidQueueRef.current.splice(0, batchSize);
 
-    batch.forEach((data) => {
-      setBids(prev => {
-        const newBids = [data, ...prev].slice(0, 20);
-        return newBids;
+      batch.forEach((data) => {
+        // Handle case where socket might send amount as string or number
+        const amountNum = typeof data.amount === 'string' ? Number.parseFloat(data.amount) : data.amount;
+        const amountStr = amountNum.toFixed(2);
+
+        // Update auction bids
+        setAuction(prev => {
+          if (!prev) return null;
+          
+          const newBid: Bid = {
+            id: `socket-${Date.now()}-${Math.random()}`,
+            amount: amountStr,
+            createdAt: new Date().toISOString(),
+            bidder: {
+              id: data.userId || 'unknown',
+              email: data.userEmail || 'Unknown'
+            }
+          };
+
+          const updatedBids = [newBid, ...prev.bids];
+          return {
+            ...prev,
+            currentPrice: amountStr,
+            bids: updatedBids
+          };
+        });
+
+        // Notify user if they were outbid
+        if (auction && auction.bids.length > 0 && 
+            auction.bids[0].bidder.email === currentUserEmail.current && 
+            data.userEmail !== currentUserEmail.current) {
+          toast.error(`😔 You were outbid! New highest bid: $${amountStr}`, 5000);
+          setBidStatus('outbid');
+        }
       });
-
-      setAuction(prev => prev ? { ...prev, currentPrice: data.amount } : null);
-
-      // Notify user if they were outbid
-      if (bids.length > 0 && bids[0].userEmail === currentUserEmail.current && data.userEmail !== currentUserEmail.current) {
-        toast.error(`😔 You were outbid! New highest bid: $${data.amount}`, 5000);
-        setBidStatus('outbid');
-      }
-    });
 
     processingBidsRef.current = false;
 
@@ -237,18 +258,19 @@ export default function AuctionDetail() {
     }
 
     const amount = Number.parseFloat(bidAmount);
+    const currentPriceVal = getCurrentPrice();
 
     if (Number.isNaN(amount) || amount <= 0) {
       setBidError('Please enter a valid bid amount');
       return;
     }
 
-    if (amount <= auction!.currentPrice) {
-      setBidError(`Bid must be higher than current price ($${auction!.currentPrice})`);
+    if (amount <= currentPriceVal) {
+      setBidError(`Bid must be higher than current price ($${currentPriceVal})`);
       return;
     }
 
-    // Balance validation
+    // ... balance validation ...
     if (amount > userBalance) {
       setBidError(`Insufficient balance. Your balance: $${userBalance}`);
       toast.error(`⚠️ Insufficient balance! You need $${amount - userBalance} more.`, 5000);
@@ -261,20 +283,16 @@ export default function AuctionDetail() {
     try {
       const response = await http.post<BidResponse>(API_ROUTES.auctions.bid(id!), { amount });
       
-      if (response.success) {
-        setBidAmount('');
-        setBidStatus('success');
-        bidRateLimiter.recordBid(id!);
-        toast.success(`✓ Bid placed successfully: $${amount}`, 3000);
+      // If the request succeeded, it's a success, even if response.success isn't explicitly true
+      // (some APIs just return the object on success)
+      setBidAmount('');
+      setBidStatus('success');
+      bidRateLimiter.recordBid(id!);
+      toast.success(`✓ Bid placed successfully: $${amount}`, 3000);
 
-        // Update balance if provided
-        if (response.balance !== undefined) {
-          setUserBalance(response.balance);
-        }
-      } else {
-        setBidStatus('outbid');
-        setBidError(response.message || 'Bid was rejected');
-        toast.error(`✕ ${response.message || 'You were outbid!'}`, 4000);
+      // Update balance if provided in response
+      if (response.balance !== undefined) {
+        setUserBalance(response.balance);
       }
     } catch (err: unknown) {
       setBidStatus('error');
@@ -323,6 +341,7 @@ export default function AuctionDetail() {
   }
 
   if (!auction) {
+    // ... not found UI
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center">
         <div className="text-center">
@@ -340,6 +359,7 @@ export default function AuctionDetail() {
 
   const canBid = auction.status === 'active';
   const statusMessage = getBidStatusMessage();
+  const currentPriceVal = getCurrentPrice();
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 py-12 px-4">
@@ -381,15 +401,19 @@ export default function AuctionDetail() {
                 </div>
 
                 <p className="text-slate-300 mb-6">{auction.description}</p>
+                <div className="flex items-center space-x-2 mb-6">
+                  <span className="text-slate-400 text-sm">Created by:</span>
+                  <span className="text-purple-400 font-medium">{auction.creator.email}</span>
+                </div>
 
                 <div className="grid grid-cols-2 gap-4 mb-6">
                   <div className="bg-slate-700/30 rounded-lg p-4">
                     <p className="text-slate-400 text-sm mb-1">Starting Price</p>
-                    <p className="text-2xl font-bold text-white">${auction.startingPrice}</p>
+                    <p className="text-xl font-bold text-white">${Number(auction.startingPrice).toLocaleString()}</p>
                   </div>
                   <div className="bg-slate-700/30 rounded-lg p-4">
                     <p className="text-slate-400 text-sm mb-1">Current Price</p>
-                    <p className="text-2xl font-bold text-purple-400">${auction.currentPrice}</p>
+                    <p className="text-3xl font-bold text-purple-400">${Number(auction.currentPrice).toLocaleString()}</p>
                   </div>
                 </div>
 
@@ -398,15 +422,23 @@ export default function AuctionDetail() {
                     <div className="grid grid-cols-3 gap-4">
                       <div>
                         <p className="text-slate-400 text-sm">Time Remaining</p>
-                        <p className="text-2xl font-bold text-white">{timeRemaining}</p>
+                        <p className="text-2xl font-bold text-white font-mono">{timeRemaining}</p>
                       </div>
                       <div>
                         <p className="text-slate-400 text-sm">Viewers</p>
                         <p className="text-2xl font-bold text-white">👁️ {viewerCount}</p>
                       </div>
                       <div>
-                        <p className="text-slate-400 text-sm">Your Balance</p>
-                        <p className="text-2xl font-bold text-green-400">${userBalance}</p>
+                        <p className="text-slate-400 text-sm">Highest Bidder</p>
+                        <p className={`text-md font-bold truncate ${
+                          auction.bids && auction.bids.length > 0 && auction.bids[0].bidder.email === currentUserEmail.current
+                            ? 'text-green-400'
+                            : 'text-slate-300'
+                        }`}>
+                          {auction.bids && auction.bids.length > 0 
+                            ? (auction.bids[0].bidder.email === currentUserEmail.current ? 'You!' : auction.bids[0].bidder.email) 
+                            : 'No bids yet'}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -414,7 +446,10 @@ export default function AuctionDetail() {
 
                 {auction.status === 'sold' && (
                   <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 mb-6">
-                    <p className="text-blue-400 font-semibold">✅ This auction has been sold!</p>
+                    <p className="text-blue-400 font-semibold mb-2">✅ This auction has been sold!</p>
+                     {auction.winner && (
+                      <p className="text-slate-300">Winner: <span className="text-white font-medium">{auction.winner.email}</span></p>
+                    )}
                   </div>
                 )}
 
@@ -442,16 +477,28 @@ export default function AuctionDetail() {
                     {statusMessage.text}
                   </div>
                 )}
+                
+                {auction.bids && auction.bids.length > 0 && auction.bids[0].bidder.email !== currentUserEmail.current && (
+                   <div className="mb-4 text-yellow-500 flex items-center gap-2">
+                     <span>⚠️</span> You have been outbid!
+                   </div>
+                )}
+                
+                 {auction.bids && auction.bids.length > 0 && auction.bids[0].bidder.email === currentUserEmail.current && (
+                   <div className="mb-4 text-green-400 flex items-center gap-2">
+                     <span>👑</span> You are the highest bidder!
+                   </div>
+                )}
 
                 <form onSubmit={handlePlaceBid} className="space-y-4">
                   <div className="flex gap-4">
                     <input
                       type="number"
                       step="0.01"
-                      min={auction.currentPrice + 0.01}
+                      min={currentPriceVal + 0.01}
                       value={bidAmount}
                       onChange={(e) => setBidAmount(e.target.value)}
-                      placeholder={`Min: $${auction.currentPrice + 1}`}
+                      placeholder={`Min: $${currentPriceVal + 1}`}
                       disabled={submitting || rateLimitCountdown > 0}
                       className="flex-1 px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent disabled:opacity-50"
                     />
@@ -480,7 +527,30 @@ export default function AuctionDetail() {
 
           {/* Sidebar - Bid History */}
           <div className="lg:col-span-1">
-            <BidList bids={bids} />
+             <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl border border-purple-500/20 p-6 h-fit">
+               <h3 className="text-xl font-bold text-white mb-4">Bid History</h3>
+               {!auction.bids || auction.bids.length === 0 ? (
+                 <p className="text-slate-400 text-center py-8">No bids yet. Be the first!</p>
+               ) : (
+                 <div className="space-y-3 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
+                   {auction.bids.slice(0, 20).map((bid, index) => (
+                     <div key={bid.id} className={`p-3 rounded-lg border ${index === 0 ? 'bg-purple-500/20 border-purple-500/50' : 'bg-slate-700/30 border-slate-700'}`}>
+                       <div className="flex justify-between items-center mb-1">
+                         <span className={`font-semibold ${index === 0 ? 'text-purple-300' : 'text-slate-300'}`}>
+                           {bid.bidder.email.split('@')[0]}
+                         </span>
+                         <span className={`font-bold ${index === 0 ? 'text-green-400' : 'text-slate-200'}`}>
+                           ${Number(bid.amount).toFixed(2)}
+                         </span>
+                       </div>
+                       <div className="text-xs text-slate-500 text-right">
+                         {new Date(bid.createdAt).toLocaleTimeString()}
+                       </div>
+                     </div>
+                   ))}
+                 </div>
+               )}
+             </div>
           </div>
         </div>
       </div>
@@ -491,8 +561,8 @@ export default function AuctionDetail() {
         onClose={() => setSettlementModal({ ...settlementModal, isOpen: false })}
         status={settlementModal.status}
         auctionTitle={auction.title}
-        finalPrice={auction.currentPrice}
-        winnerEmail={bids[0]?.userEmail}
+        finalPrice={currentPriceVal}
+        winnerEmail={auction.bids[0]?.bidder.email}
       />
     </div>
   );
