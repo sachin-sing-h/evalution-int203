@@ -113,3 +113,4 @@ export const disconnectSocket = (): void => {
 export const getSocket = (): Socket | null => {
   return socket;
 };
+
