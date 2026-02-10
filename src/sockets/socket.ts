@@ -27,6 +27,9 @@ export const connectSocket = (): Socket => {
       token,
     },
     transports: ['websocket'], // Force websocket to avoid polling errors
+    extraHeaders: {
+      'ngrok-skip-browser-warning': 'true',
+    },
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
