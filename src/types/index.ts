@@ -1,11 +1,15 @@
-// WebSocket Events
 export interface NewBidEvent {
-  id: string;
+  id?: string;
+  bidId?: string;
   auctionId: string;
-  userId: string;
-  userEmail: string;
+  userId?: string;
+  bidderId?: string;
+  userEmail?: string;
+  bidderEmail?: string;
   amount: number;
-  createdAt: string;
+  createdAt?: string;
+  timestamp?: string;
+  endsAt?: string;
 }
 
 export interface AuctionSoldEvent {
@@ -25,7 +29,8 @@ export interface AuctionEndingSoonEvent {
 }
 
 export interface ViewerCountEvent {
-  auctionId: string;
+  auctionId?: string;
+  room?: string;
   count: number;
 }
 
@@ -36,8 +41,19 @@ export interface BalanceUpdateEvent {
 
 export interface AntiSnipingEvent {
   auctionId: string;
-  newEndsAt: string;
+  newEndsAt?: string;
+  endsAt?: string;
   extendedBy: number;
+}
+
+export interface AuctionExtendedEvent {
+  auctionId: string;
+  newEndsAt?: string;
+  endsAt?: string;
+  message?: string;
+  timestamp?: string;
+  extendedBy?: number;
+  triggeredByBidId?: string;
 }
 
 // API Responses

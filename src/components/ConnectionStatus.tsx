@@ -1,22 +1,19 @@
 import { useState, useEffect } from 'react';
-import { getSocket } from '../sockets/socket';
+import { connectSocket } from '../sockets/socket';
 import type { ConnectionStatus } from '../types';
 
 export default function ConnectionStatus() {
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
 
   useEffect(() => {
-    const socket = getSocket();
+    // Proactively connect or get the existing socket
+    const socket = connectSocket();
     
-    if (!socket) {
-      setStatus('disconnected');
-      return;
-    }
-
     const updateStatus = () => {
       if (socket.connected) {
         setStatus('connected');
-      } else if (socket.io.engine?.readyState === 'opening') {
+      } else if (socket.active) {
+        // 'active' means it is currently trying to connect or stay connected
         setStatus('connecting');
       } else {
         setStatus('disconnected');
@@ -25,14 +22,28 @@ export default function ConnectionStatus() {
 
     updateStatus();
 
-    socket.on('connect', () => setStatus('connected'));
-    socket.on('disconnect', () => setStatus('disconnected'));
+    socket.on('connect', () => {
+      console.log('UI: Socket connected');
+      setStatus('connected');
+    });
+    
+    socket.on('disconnect', (reason: string) => {
+      console.log('UI: Socket disconnected:', reason);
+      setStatus('disconnected');
+    });
+    
+    socket.on('connect_error', () => setStatus('disconnected'));
     socket.on('reconnect_attempt', () => setStatus('reconnecting'));
     socket.on('reconnect', () => setStatus('connected'));
 
+    // Check status periodically as a fallback
+    const interval = setInterval(updateStatus, 2000);
+
     return () => {
+      clearInterval(interval);
       socket.off('connect');
       socket.off('disconnect');
+      socket.off('connect_error');
       socket.off('reconnect_attempt');
       socket.off('reconnect');
     };

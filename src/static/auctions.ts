@@ -35,6 +35,7 @@ export interface Auction {
     email: string;
   } | null;
   bids: Bid[];
+  finalPrice?: string;
 }
 
 export const staticAuctions: Auction[] = [

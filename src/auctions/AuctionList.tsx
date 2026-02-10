@@ -3,7 +3,6 @@ import { http } from '../api/http';
 import { API_ROUTES } from '../api/routes';
 import { connectSocket, disconnectSocket } from '../sockets/socket';
 import type { Auction } from '../static/auctions';
-import { staticAuctions } from '../static/auctions';
 import type { NewBidEvent, AuctionSoldEvent } from '../types';
 import AuctionCard from '../components/AuctionCard';
 

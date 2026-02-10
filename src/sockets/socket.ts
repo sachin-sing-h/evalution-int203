@@ -5,7 +5,8 @@ import type {
   AuctionSoldEvent, 
   AuctionExpiredEvent, 
   AuctionEndingSoonEvent, 
-  ViewerCountEvent 
+  ViewerCountEvent,
+  AuctionExtendedEvent
 } from '../types';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3000';
@@ -64,6 +65,11 @@ export const connectSocket = (): Socket => {
 
   socket.on('AUCTION_EXPIRED', (data: AuctionExpiredEvent) => {
     toast.error(`⌛ Auction ${data.auctionId.slice(0, 8)} expired with no winner.`, 5000);
+  });
+
+  socket.on('AUCTION_EXTENDED', (data: AuctionExtendedEvent) => {
+    const extensionMsg = data.extendedBy ? `extended by ${data.extendedBy}s!` : `extended!`;
+    toast.warning(`⏱️ Auction ${data.auctionId.slice(0, 8)} ${extensionMsg}`, 5000);
   });
 
   socket.on('disconnect', (reason) => {

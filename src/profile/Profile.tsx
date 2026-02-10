@@ -4,15 +4,24 @@ import { API_ROUTES } from '../api/routes';
 import { connectSocket, disconnectSocket } from '../sockets/socket';
 import type { User } from '../static/users';
 import { staticCurrentUser } from '../static/users';
-import { staticAuctions } from '../static/auctions';
 import type { BalanceUpdateEvent, AuctionSoldEvent } from '../types';
 import { toast } from '../utils/toast';
+
+interface WonAuction {
+  id: string;
+  title: string;
+  description: string;
+  finalPrice: string;
+  soldAt: string;
+  endsAt: string;
+}
 
 interface ApiUser {
   id: string;
   email: string;
   balance: string;
   createdAt: string;
+  wonAuctions: WonAuction[];
 }
 
 
@@ -35,11 +44,11 @@ export default function Profile() {
       // http.get returns the data directly as defined in our http helper
       const apiUser = await http.get<ApiUser>(API_ROUTES.user.me);
 
-      const normalizedUser: User = {
+      const normalizedUser: any = {
         id: apiUser.id,
         email: apiUser.email,
         balance: apiUser.balance,
-        wonAuctions: [], // Initialize with empty, could be extended if API provides it
+        wonAuctions: apiUser.wonAuctions ?? [],
         createdAt: apiUser.createdAt,
       };
 
@@ -96,8 +105,9 @@ export default function Profile() {
     );
   }
 
-  const wonAuctions = staticAuctions.filter(a => user.wonAuctions.includes(a.id));
-
+  // No longer filtering static auctions as we have full data from API
+  const wonAuctions = user.wonAuctions as any[];
+  
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 py-12 px-4">
       <div className="max-w-4xl mx-auto">
@@ -142,7 +152,7 @@ export default function Profile() {
           <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl border border-purple-500/20 p-8">
             <h2 className="text-2xl font-bold text-white mb-6">Won Auctions</h2>
             <div className="space-y-4">
-              {wonAuctions.map(auction => (
+              {wonAuctions.map((auction: any) => (
                 <div
                   key={auction.id}
                   className="bg-slate-700/30 rounded-lg p-6 flex justify-between items-center hover:bg-slate-700/50 transition-colors"
@@ -152,7 +162,7 @@ export default function Profile() {
                     <p className="text-slate-400 text-sm">{auction.description}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-2xl font-bold text-purple-400">${auction.currentPrice}</p>
+                    <p className="text-2xl font-bold text-purple-400">${auction.finalPrice}</p>
                     <p className="text-slate-400 text-sm">Final Price</p>
                   </div>
                 </div>

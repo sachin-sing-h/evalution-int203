@@ -5,7 +5,7 @@ import { API_ROUTES } from '../api/routes';
 import { connectSocket, disconnectSocket } from '../sockets/socket';
 import type { Auction, Bid } from '../static/auctions';
 import { staticAuctions } from '../static/auctions';
-import type { NewBidEvent, AuctionSoldEvent, AntiSnipingEvent, BalanceUpdateEvent, BidResponse, BidStatus } from '../types';
+import type { NewBidEvent, AuctionSoldEvent, AntiSnipingEvent, BalanceUpdateEvent, BidResponse, BidStatus, AuctionExtendedEvent, ViewerCountEvent } from '../types';
 import SettlementModal from '../components/SettlementModal';
 import { toast } from '../utils/toast';
 import { bidRateLimiter } from '../utils/bidRateLimiter';
@@ -145,8 +145,12 @@ export default function AuctionDetail() {
       // Notification handled globally in socket.ts
     });
 
-    socket.on('VIEWER_COUNT', (data: { count: number }) => {
-      setViewerCount(data.count);
+    socket.on('VIEWER_COUNT', (data: ViewerCountEvent) => {
+      // Handle both formats: { auctionId: '...' } and { room: 'auction:...' }
+      const isForThisAuction = data.auctionId === id || data.room === `auction:${id}`;
+      if (isForThisAuction) {
+        setViewerCount(data.count);
+      }
     });
 
     socket.on('BALANCE_UPDATE', (data: BalanceUpdateEvent) => {
@@ -154,9 +158,21 @@ export default function AuctionDetail() {
     });
 
     socket.on('ANTI_SNIPING', (data: AntiSnipingEvent) => {
-      setAuction(prev => prev ? { ...prev, endsAt: data.newEndsAt } : null);
-      setAntiSnipingExtensions(prev => prev + 1);
-      toast.warning(`⏱️ Auction extended by ${data.extendedBy} seconds due to late bid!`, 4000);
+      const newEndsAt = data.endsAt || data.newEndsAt;
+      if (newEndsAt) {
+        setAuction(prev => prev ? { ...prev, endsAt: newEndsAt } : null);
+        setAntiSnipingExtensions(prev => prev + 1);
+        toast.warning(`⏱️ Auction extended by ${data.extendedBy} seconds due to late bid!`, 4000);
+      }
+    });
+
+    socket.on('AUCTION_EXTENDED', (data: AuctionExtendedEvent) => {
+      const newEndsAt = data.endsAt || data.newEndsAt;
+      if (newEndsAt) {
+        setAuction(prev => prev ? { ...prev, endsAt: newEndsAt } : null);
+        setAntiSnipingExtensions(prev => prev + 1);
+      }
+      // Global notification already handled in socket.ts
     });
   };
 
@@ -174,25 +190,37 @@ export default function AuctionDetail() {
         // Handle case where socket might send amount as string or number
         const amountNum = typeof data.amount === 'string' ? Number.parseFloat(data.amount) : data.amount;
         const amountStr = amountNum.toFixed(2);
+        
+        // Extract fields from possible variations in payload
+        const bidId = data.bidId || data.id || `socket-${Date.now()}-${Math.random()}`;
+        const bidderEmail = data.bidderEmail || data.userEmail || 'Unknown';
+        const bidderId = data.bidderId || data.userId || 'unknown';
+        const createdAt = data.timestamp || data.createdAt || new Date().toISOString();
 
-        // Update auction bids
+        // Update auction bids and endsAt
         setAuction(prev => {
           if (!prev) return null;
           
           const newBid: Bid = {
-            id: `socket-${Date.now()}-${Math.random()}`,
+            id: bidId,
             amount: amountStr,
-            createdAt: new Date().toISOString(),
+            createdAt: createdAt,
             bidder: {
-              id: data.userId || 'unknown',
-              email: data.userEmail || 'Unknown'
+              id: bidderId,
+              email: bidderEmail
             }
           };
 
           const updatedBids = [newBid, ...prev.bids];
+          
+          // Anti-sniping: Update endsAt if provided in the bid event
+          // This fixes the NaNh NaNm NaNs error by ensuring local state stays in sync with backend extensions
+          const updatedEndsAt = data.endsAt || prev.endsAt;
+
           return {
             ...prev,
             currentPrice: amountStr,
+            endsAt: updatedEndsAt,
             bids: updatedBids
           };
         });
@@ -200,7 +228,7 @@ export default function AuctionDetail() {
         // Notify user if they were outbid
         if (auction && auction.bids.length > 0 && 
             auction.bids[0].bidder.email === currentUserEmail.current && 
-            data.userEmail !== currentUserEmail.current) {
+            bidderEmail !== currentUserEmail.current) {
           toast.error(`😔 You were outbid! New highest bid: $${amountStr}`, 5000);
           setBidStatus('outbid');
         }
@@ -219,6 +247,10 @@ export default function AuctionDetail() {
 
     const now = new Date();
     const end = new Date(auction.endsAt);
+    if (isNaN(end.getTime())) {
+      setTimeRemaining('---');
+      return;
+    }
     const diff = end.getTime() - now.getTime();
 
     if (diff <= 0) {

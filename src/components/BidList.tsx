@@ -46,11 +46,11 @@ export default function BidList({ bids }: BidListProps) {
                 index === 0 ? 'bg-gradient-to-br from-yellow-400 to-orange-500' : 'bg-slate-700'
               }`}>
                 <span className="text-white font-semibold">
-                  {bid.userEmail.charAt(0).toUpperCase()||"sachin.singh"}
+                  {bid.bidder?.email ? bid.bidder.email.charAt(0).toUpperCase() : "S"}
                 </span>
               </div>
               <div>
-                <p className="text-white font-medium">{bid.userEmail||"sachin.singh"}</p>
+                <p className="text-white font-medium">{bid.bidder?.email || "sachin.singh"}</p>
                 <p className="text-slate-400 text-sm">{formatTime(bid.createdAt)}</p>
               </div>
             </div>
