@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { Auction } from '../static/auctions';
 
@@ -21,6 +22,19 @@ export default function AuctionCard({ auction }: Readonly<AuctionCardProps>) {
     }
   };
 
+  // State to force re-render every second for the countdown timer
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (auction.status !== 'active') return;
+    
+    const timer = setInterval(() => {
+      setTick(t => t + 1);
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [auction.status]);
+
   const getTimeRemaining = () => {
     const now = new Date();
     const end = new Date(auction.endsAt);
@@ -30,13 +44,18 @@ export default function AuctionCard({ auction }: Readonly<AuctionCardProps>) {
 
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+    const seconds = Math.floor((diff % (1000 * 60)) / 1000);
 
     if (hours > 24) {
       const days = Math.floor(hours / 24);
-      return `${days}d ${hours % 24}h remaining`;
+      return `${days}d ${hours % 24}h ${minutes}m ${seconds}s remaining`;
     }
 
-    return `${hours}h ${minutes}m remaining`;
+    if (hours > 0) {
+      return `${hours}h ${minutes}m ${seconds}s remaining`;
+    }
+    
+    return `${minutes}m ${seconds}s remaining`;
   };
 
   const isEndingSoon = () => {
